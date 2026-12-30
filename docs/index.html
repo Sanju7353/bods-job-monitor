@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BODS Job Dashboard</title>
+<meta name="claude:search" content="A dashboard of SAP BODS job runs with made-up sample data. It shows succeeded and failed jobs, runs per day, likely causes and fixes for failures, and source and target row counts, with filters by period, result and job name.">
+<style>
+body{color-scheme:light;margin:0;background:#f9f9f9;color:#191919;font:14px/1.45 "Segoe UI",Arial,sans-serif}
+.page{max-width:1200px;margin:0 auto;padding:24px}
+h1{font-size:26px;margin:0}h2{font-size:17px;margin:0 0 12px}.muted{color:#666}
+.warn{background:#fff4d6;border:1px solid #e5b94a;border-radius:6px;padding:10px 14px;margin-top:14px}
+.filters{margin:18px 0 6px}.filters label{display:inline-block;margin:0 16px 10px 0;color:#666}
+select,input{display:block;font:inherit;padding:7px 9px;border:1px solid #c2c2c2;border-radius:6px;background:#fff;color:#191919;min-width:170px;box-sizing:border-box}
+.row{display:flex;flex-wrap:wrap;margin:0 -8px}
+.card{background:#fff;border:1px solid #e2e2e2;border-radius:8px;padding:16px;margin:8px;box-sizing:border-box;min-width:0}
+.tile{flex:1 1 130px}.tile b{display:block;font-size:28px;font-weight:600}
+.days{flex:3 1 480px}.fails{flex:2 1 320px}
+.plot{display:flex;height:180px;align-items:flex-end;border-bottom:1px solid #c2c2c2}
+.day{flex:1 1 0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0}
+.day div{width:60%;max-width:22px}
+.axis{display:flex}.axis span{flex:1 1 0;text-align:center;font-size:11px;color:#666;min-width:0;white-space:nowrap}
+.ok{background:#257de0}.bad{background:#dc3c3d}.run{background:#8a8a8a}
+.key{display:inline-block;width:10px;height:10px;margin:0 5px 0 12px}
+.hbar{display:flex;align-items:center;margin-bottom:9px}.hbar span{flex:0 0 52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar div{height:14px;border-radius:0 4px 4px 0;margin-right:7px}
+.fail{border-left:4px solid #dc3c3d;padding:2px 0 2px 14px;margin-bottom:18px}.fail p{margin:4px 0}
+.log{font:12px/1.4 Consolas,monospace;background:#f4f4f4;padding:8px;word-wrap:break-word;overflow-wrap:anywhere}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #e7e7e7;white-space:nowrap}
+th{color:#666;font-weight:600}.num{text-align:right}.red{color:#b32627;font-weight:600}
+</style></head><body><div class="page">
+<h1>BODS Job Dashboard</h1><div class="muted" id="updated"></div><div id="notes"></div>
+<div class="filters">
+<label>Period<select id="period"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></label>
+<label>Result<select id="result"><option>All</option><option>Succeeded</option><option>Failed</option><option>Running</option></select></label>
+<label>Job name<input id="job" placeholder="Type to search"></label></div>
+<div class="row" id="tiles"></div>
+<div class="row"><div class="card days"><h2>Runs per day</h2><div class="plot" id="plot"></div><div class="axis" id="axis"></div>
+<div class="muted" style="margin-top:8px"><i class="key ok" style="margin-left:0"></i>✓ Succeeded<i class="key bad"></i>✕ Failed<i class="key run"></i>Running</div></div>
+<div class="card fails"><h2>Failures by job</h2><div id="byjob"></div></div></div>
+<div class="card" style="margin:8px 0"><h2>Failure summaries</h2><div id="failures"></div></div>
+<div class="card" style="margin:8px 0"><h2>Source and target rows</h2><div class="wrap" id="counts"></div></div>
+<div class="card" style="margin:8px 0"><h2>All runs</h2><div class="wrap" id="runs"></div></div>
+</div>
+<script>
+// Plain old JavaScript on purpose, so it also works in older browsers on a server.
+var runs=[],errors=[],counts=[],rules=[],updated="",missing=[];
+function G(t){updated=t}
+function R(j,s,e,x,r){runs.push({job:j,start:s,end:e,secs:x===""?null:Number(x),result:r})}
+function E(j,t,m,c){errors.push({job:j,time:t,msg:m,ctx:c})}
+function C(j,s,t,a,b,l){counts.push({job:j,src:s,tgt:t,a:a===""?null:Number(a),b:b===""?null:Number(b),time:l})}
+function RULE(a,b,c,d){rules.push({find:a.toLowerCase(),cause:b,fix:c,rerun:d})}
+window.onerror=function(m,f){if(f&&/\.js/.test(f))missing.push(f.split("/").pop()+" has a line that cannot be read")};
+</script>
+<script src="rules.js" onerror="missing.push('rules.js was not found')"></script>
+<script src="runs.js" onerror="missing.push('runs.js was not found')"></script>
+<script src="errors.js" onerror="missing.push('errors.js was not found')"></script>
+<script src="counts.js" onerror="missing.push('counts.js was not found')"></script>
+<script>
+function $(id){return document.getElementById(id)}
+function el(tag,text,cls){var n=document.createElement(tag);if(text!==undefined&&text!==null)n.textContent=text;if(cls)n.className=cls;return n}
+function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
+function when(s){var p=s.split(/[- :]/);return new Date(p[0],p[1]-1,p[2],p[3]||0,p[4]||0,p[5]||0)}
+function two(n){return(n<10?"0":"")+n}
+function dayKey(d){return d.getFullYear()+"-"+two(d.getMonth()+1)+"-"+two(d.getDate())}
+function num(n){return n===null?"–":String(n).replace(/\B(?=(\d{3})+$)/g,",")}
+function mins(s){return s===null?"–":(s/60).toFixed(1)}
+// The error saved while this run was active (5 minutes allowed for shutdown)
+function errorFor(r){var best=null,a=when(r.start),b=r.end?when(r.end):a;b=new Date(b.getTime()+300000);
+ errors.forEach(function(e){var t=when(e.time);if(e.job===r.job&&t>=a&&t<=b&&(!best||e.time<best.time))best=e});return best}
+function ruleFor(m){m=m.toLowerCase();for(var i=0;i<rules.length;i++)if(m.indexOf(rules[i].find)>=0)return rules[i];return null}
+function table(box,heads,rows,empty){clear(box);if(!rows.length){box.appendChild(el("div",empty,"muted"));return}
+ var t=el("table"),h=el("tr");heads.forEach(function(x){h.appendChild(el("th",x.replace("#",""),x.charAt(0)==="#"?"num":""))});t.appendChild(h);
+ rows.forEach(function(r){var tr=el("tr");r.forEach(function(v,i){var red=v&&v.red!==undefined;
+  tr.appendChild(el("td",red?v.red:v,(heads[i].charAt(0)==="#"?"num ":"")+(red?"red":"")))});t.appendChild(tr)});box.appendChild(t)}
+function draw(){
+ var now=updated?when(updated):new Date(),n=Number($("period").value),res=$("result").value,q=$("job").value.toLowerCase();
+ var from=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-n+1));
+ function keep(x,t){return t.slice(0,10)>=from&&x.job.toLowerCase().indexOf(q)>=0}
+ var v=runs.filter(function(r){return keep(r,r.start)}).sort(function(a,b){return a.start<b.start?1:-1});
+ function only(k){return v.filter(function(r){return r.result===k})}
+ var good=only("Succeeded"),bad=only("Failed"),run=only("Running"),done=good.length+bad.length;
+ var cs=counts.filter(function(c){return keep(c,c.time)}).sort(function(a,b){return a.time<b.time?1:-1});
+ var diff=cs.filter(function(c){return c.a!==c.b}).length;
+ clear($("tiles"));[["Total runs",v.length],["✓ Succeeded",good.length],["✕ Failed",bad.length],["Running",run.length],
+  ["Success rate",done?Math.round(good.length/done*100)+"%":"–"],["Row count differences",diff]].forEach(function(x){
+  var c=el("div",x[0],"card tile muted"),b=el("b",x[1]);b.style.color="#191919";c.appendChild(b);$("tiles").appendChild(c)});
+ var days=[],top=1,i;for(i=n-1;i>=0;i--){var d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i),k=dayKey(d);
+  var f=function(l){return l.filter(function(r){return r.start.slice(0,10)===k}).length};
+  var o={d:d,ok:f(good),bad:f(bad),run:f(run)};top=Math.max(top,o.ok+o.bad+o.run);days.push(o)}
+ clear($("plot"));clear($("axis"));days.forEach(function(o,i){var c=el("div",null,"day");
+  c.title=dayKey(o.d)+": "+o.ok+" succeeded, "+o.bad+" failed, "+o.run+" running";
+  if(o.bad&&n<=7)c.appendChild(el("span",o.bad+" failed","muted"));
+  [["run",o.run],["ok",o.ok],["bad",o.bad]].forEach(function(p){if(p[1]){var b=el("div",null,p[0]);b.style.height=(p[1]/top*82)+"%";b.style.marginTop="2px";c.appendChild(b)}});
+  $("plot").appendChild(c);$("axis").appendChild(el("span",n<=7||i%5===0?two(o.d.getDate())+"/"+two(o.d.getMonth()+1):""))});
+ var m={};bad.forEach(function(r){m[r.job]=(m[r.job]||0)+1});var ks=Object.keys(m).sort(function(a,b){return m[b]-m[a]}).slice(0,8);
+ clear($("byjob"));if(!ks.length)$("byjob").appendChild(el("div","No failed jobs in this period.","muted"));
+ ks.forEach(function(k){var h=el("div",null,"hbar"),s=el("span",k),b=el("div",null,"bad");s.title=k;b.style.width=(m[k]/m[ks[0]]*38)+"%";h.appendChild(s);h.appendChild(b);h.appendChild(el("b",m[k]));$("byjob").appendChild(h)});
+ var box=$("failures");clear(box);if(!bad.length)box.appendChild(el("div","Nothing failed in this period.","muted"));
+ bad.slice(0,20).forEach(function(r){var c=el("div",null,"fail"),e=errorFor(r),u=e&&ruleFor(e.msg);c.appendChild(el("b",r.job));c.appendChild(el("span","  "+r.start,"muted"));
+  function line(a,b){var p=el("p");p.appendChild(el("b",a+": "));p.appendChild(document.createTextNode(b));c.appendChild(p)}
+  if(!e)line("Cause","No error message was saved. Open this run's error log in the Management Console.");
+  else{if(u){line("Likely cause",u.cause);line("Suggested fix",u.fix);line("Safe to rerun?",u.rerun)}else line("Cause","No rule matches this error yet. Add one to rules.js.");
+   if(e.ctx)line("Where",e.ctx);c.appendChild(el("div",e.msg,"log"))}box.appendChild(c)});
+ if(bad.length>20)box.appendChild(el("div","Showing the newest 20 of "+bad.length+" failures.","muted"));
+ table($("counts"),["Job","Source","Target","#Source rows","#Target rows","#Difference","Loaded"],cs.slice(0,200).map(function(c){var x=c.a===null||c.b===null?null:c.b-c.a;
+  return[c.job,c.src,c.tgt,num(c.a),num(c.b),x===0?"0":{red:x===null?"Missing count":(x>0?"+":"-")+num(Math.abs(x))},c.time]}),"No row counts in this period.");
+ var show=v.filter(function(r){return res==="All"||r.result===res});
+ table($("runs"),["Job","Start","End","#Minutes","Result"],show.slice(0,300).map(function(r){return[r.job,r.start,r.end||"–",mins(r.secs),
+  r.result==="Failed"?{red:"✕ Failed"}:(r.result==="Succeeded"?"✓ ":"")+r.result]}),"No runs match.");
+ if(show.length>300)$("runs").appendChild(el("div","Showing the newest 300 of "+show.length+" runs.","muted"));
+}
+// Wait for the page to finish, so warnings about missing files are included
+window.onload=function(){
+$("updated").textContent=updated?"Data updated "+updated:"No update time found";
+if(updated&&!window.SAMPLE&&new Date()-when(updated)>86400000)missing.push("This data is more than 24 hours old. Check that the dashboard job is still running");
+if(window.SAMPLE)missing.push("Sample data: every job and error here is made up");
+missing.forEach(function(x){$("notes").appendChild(el("div",x+".","warn"))});
+["period","result"].forEach(function(i){$(i).onchange=draw});$("job").onkeyup=draw;$("job").onchange=draw;draw();
+};
+</script></body></html>
